@@ -1,152 +1,143 @@
-# DS108 — Phân Tích Thị Trường Tuyển Dụng IT & Dự Đoán Lương
+# DS108: Vietnam IT Job Market Data Pipeline
 
-Đồ án xây dựng pipeline thu thập, làm sạch, trích xuất kỹ năng và dự đoán mức lương cho tin tuyển dụng IT tại Việt Nam từ hai nguồn **TopCV** và **ITViec**.
+An end-to-end data pipeline that turns raw IT job postings from two Vietnamese recruitment platforms, **TopCV** and **ITViec**, into a clean, unified dataset. The data feeds a market dashboard and a salary model.
 
----
+It answers three questions:
 
-## Mục tiêu
+- Which skills do employers ask for, and which are required rather than nice to have?
+- How does pay vary by role, seniority and platform?
+- Do the skills listed in a posting help explain its salary?
 
-- Thu thập tin tuyển dụng IT từ TopCV và ITViec.
-- Trích xuất và chuẩn hoá kỹ năng từ mô tả công việc bằng LLM (few-shot annotation).
-- Phân tích thị trường: phân phối lương, tỷ lệ kỹ năng, tech stack theo vai trò.
-- Xây dựng mô hình dự đoán mức lương dựa trên đặc trưng metadata và kỹ năng.
-- Dashboard trực quan hoá kết quả phân tích.
+## At a glance
 
----
-
-## Dataset
-
-| Nguồn   | Số bản ghi | Cột chính                                  |
-|---------|-----------|---------------------------------------------|
-| TopCV   | 2,406     | `requirement`                               |
-| ITViec  | 938       | `consolidated_text` (requirement + experience + preferred_skills) |
-| **Tổng**| **3,344** |                                             |
-
-- ~1,277 bản ghi có lương số (dùng cho regression).
-- ~2,067 bản ghi lương "Thỏa thuận" — loại khỏi tập modeling (không có giá trị lương để train).
-
----
-
-## Cấu trúc thư mục
-
-```
-DS108/
-├── Crawler/
-│   ├── Crawl_TopCV/        # Crawler cho TopCV
-│   └── Crawl_ITViec/       # Crawler cho ITViec
-├── Preprocessing/
-│   ├── 01-standardize_title/   # Chuẩn hoá job title
-│   ├── 02_skill_extraction/    # Trích xuất kỹ năng bằng LLM
-│   └── 03_preprocessing/       # Parse lương, kinh nghiệm, địa điểm, cấp bậc
-├── EDA/
-│   ├── EDA_01_Salary.ipynb
-│   ├── EDA_02_Skill_Required_Ratio.ipynb
-│   ├── EDA_03_CoreStack_per_Role.ipynb
-│   └── EDA_04_Missingness_Analysis.ipynb
-├── Model/
-│   ├── Salary_Prediction_Final.ipynb   # Notebook huấn luyện chính
-│   ├── src/                            # Module feature engineering & modeling
-│   └── MODELING_GUIDE.md
-├── Dashboard/
-│   ├── app.py                  # Streamlit app
-│   ├── pages/
-│   └── utils/
-├── data/
-│   ├── raw/
-│   ├── interim/
-│   └── processed/
-└── requirements.txt
-```
-
----
+| | |
+|---|---|
+| Job postings | **3,181** (TopCV 2,440 · ITViec 741) from 1,472 companies |
+| Postings with a numeric salary | **1,476** (46%); the rest are negotiable or not stated |
+| Extracted skill mentions | **56,335**, covering 99.6% of postings |
+| Skill normalization | 15,987 raw names → 2,762 canonical names in 15 categories |
+| Extraction quality (50-posting sample) | F1 0.82–0.87 against each annotator · Fleiss' κ 0.88 on required/preferred labels |
 
 ## Pipeline
 
-```
-Thu thập dữ liệu  →  Làm sạch & Parse  →  Trích xuất kỹ năng (LLM)
-      ↓                     ↓                        ↓
-  Crawler/             Preprocessing/          02_skill_extraction/
-                            ↓                        ↓
-                          EDA/              Chuẩn hoá canonical (D4)
-                                                     ↓
-                                               Model/  →  Dashboard/
-```
-
-### Các giai đoạn chính
-
-| Giai đoạn | Mô tả |
-|-----------|-------|
-| **Crawling** | Scrape tin tuyển dụng từ TopCV và ITViec |
-| **Preprocessing** | Parse lương (VND/USD), kinh nghiệm, địa điểm, cấp bậc |
-| **Skill Extraction** | LLM few-shot trích xuất kỹ năng theo 11 danh mục, 2 nhãn |
-| **EDA** | Phân tích phân phối lương, kỹ năng phổ biến, tech stack theo vai trò |
-| **Modeling** | Dự đoán lương với Feature Set A (metadata) và B (metadata + kỹ năng) |
-| **Dashboard** | Streamlit dashboard trực quan hoá kết quả |
-
----
-
-## Skill Annotation Schema
-
-Mỗi kỹ năng trích xuất gồm 6 trường:
-
-```json
-{
-  "skill_name": "giữ nguyên raw từ JD",
-  "label": "required_skill | preferred_skill",
-  "category": "một trong 11 danh mục",
-  "min_years": 0–20 | null,
-  "level": "expert | intermediate | basic | null",
-  "source_text": "đoạn trích nguyên văn từ JD"
-}
+```mermaid
+flowchart LR
+    A[TopCV] --> C[Crawl]
+    B[ITViec] --> C
+    C --> D[Filter and standardize job titles]
+    D --> E[Extract skills with Gemini]
+    E --> F[Normalize skills]
+    F --> G[Parse salary, location, experience, level]
+    G --> H[(Parquet tables)]
+    H --> I[Streamlit dashboard]
+    H --> J[Salary model]
 ```
 
-**14 danh mục kỹ năng**: Programming Language · Framework / Library · Database · Infrastructure & DevOps · AI/ML/Data · Data Engineering & Analytics · Engineering Concepts & Methodologies · Tool & Platform · Soft Skill · Testing & QA · Domain Knowledge · IT Support & Hardware · Embedded & Firmware · Other
+| Step | What it does | Code |
+|---|---|---|
+| 1. Crawl | Collects job links and details, with retries and checkpoints | [`Crawler/`](Crawler/) |
+| 2. Standardize titles | Filters out non-IT postings and maps titles to 148 standard roles | [`01-standardize_title/`](Preprocessing/01-standardize_title/) |
+| 3. Extract skills | Few-shot Gemini extraction of each skill's label, category, level, years and source text | [`02_skill_extraction/`](Preprocessing/02_skill_extraction/) |
+| 4. Normalize skills | Uses aliases and embedding clusters to merge variants such as `ReactJS` and `React.js` | [`04_cluster_skills.py`](Preprocessing/02_skill_extraction/04_cluster_skills.py) |
+| 5. Clean fields | Converts salary to million VND per month and standardizes location, experience and level | [`03_preprocessing/`](Preprocessing/03_preprocessing/) |
 
----
+## Data
 
-## Modeling
+The final tables are in [`data/processed/`](data/processed/). Column definitions are in the [data codebook](data/DATA_CODEBOOK.md) (Vietnamese).
 
-Bài toán **regression** dự đoán mức lương trên ~1,277 bản ghi có lương số. Tin "Thỏa thuận" bị loại khỏi tập training.
+| Table | One row per | Rows |
+|---|---|---|
+| `jobs_cleaned.parquet` | Job posting (key: `job_id`) | 3,181 |
+| `skills.parquet` | Skill mention in a posting (joins on `job_id`) | 56,335 |
+| `features_wide.parquet` | Posting with a usable numeric salary, ready for modeling | 1,476 |
 
-Biến mục tiêu: `log_salary = log(1 + avg_salary)` (giảm right-skewed).
+A posting can mention the same canonical skill more than once under different raw names. `skills.parquet` keeps every mention so it can be traced back to its source text. The dashboard counts each skill once per posting.
 
-Hai bộ đặc trưng được so sánh:
-- **Feature Set A**: metadata (nguồn, địa điểm, ngành, cấp bậc, kinh nghiệm, job title).
-- **Feature Set B**: Feature Set A + skill aggregates (số kỹ năng, số kỹ năng theo từng danh mục, v.v.).
+## Findings
 
-**Kết quả tốt nhất**: Ridge Regression với Feature Set B — MAE = 0.2686, RMSE = 0.3629 (cải thiện có ý nghĩa thống kê so với Feature Set A, p = 0.024).
+- **Soft skills and English lead demand.** Communication appears in 38% of postings and English in 36%. Python is the most requested programming language at 17%, followed by Java at 14%; SQL also appears in 14%.
+- **Seniority drives pay.** Median advertised salary is 20M VND per month for mid-level roles, 27M for leads, 37.5M for managers and 50M for seniors.
+- **The platforms cover different segments.** The median is 40M VND on ITViec and 20M on TopCV, but 76% of ITViec postings hide the salary, compared with 47% on TopCV.
 
-Các mô hình đã thử: Global Median Baseline, Median-by-Title Baseline, Ridge Regression, LightGBM.
+These figures describe advertised salaries only and exclude two postings with obvious currency typos. Some groups are small: the senior median is based on 62 postings.
 
----
+## Dashboard
 
-## Cài đặt
+The Streamlit app has four pages: market overview, skill demand, skills and salary, and a salary estimator. Its interface is in Vietnamese.
 
 ```bash
-pip install -r requirements.txt
+git clone https://github.com/trcamnguyen/DS108.git
+cd DS108
+pip install -r Dashboard_streamlit/requirements.txt
+streamlit run Dashboard_streamlit/app.py
 ```
 
-Chạy Dashboard:
+Then open http://localhost:8501. The processed data is included in the repository, so there is no need to run the crawlers or call an LLM. Developed with Python 3.11.
+
+## Salary model
+
+Models predict `log(1 + salary)` and are compared with 5-fold stratified cross-validation. Errors are on the log scale.
+
+| Model | MAE | RMSE |
+|---|---|---|
+| **Ridge, metadata + skill features** | **0.2686** | **0.3629** |
+| Ridge, metadata only | 0.2724 | 0.3678 |
+| LightGBM, metadata only | 0.2726 | 0.3765 |
+| LightGBM, metadata + skill features | 0.2784 | 0.3773 |
+| Median by job title | 0.4343 | 0.6130 |
+| Global median | 0.4932 | 0.6606 |
+
+Ridge cuts MAE by 38% compared with the job-title median. Skill features add a small further gain (paired t-test across folds, p = 0.024), so most of the signal comes from metadata such as level and title. See the [modeling guide](Model/MODELING_GUIDE.md) (Vietnamese) for details.
+
+## Rebuilding the data
+
+Install the full dependencies with `pip install -r requirements.txt`. The LLM steps run on Vertex AI and need a `.env` file in the project root:
+
+```ini
+GOOGLE_CLOUD_PROJECT=your-project-id
+GOOGLE_CLOUD_LOCATION=us-central1
+GOOGLE_APPLICATION_CREDENTIALS=credentials/your-key.json
+GEMINI_MODEL=gemini-2.5-pro
+```
+
+Each stage has its own guide with commands: [crawling](Crawler/README.md), [job titles](Preprocessing/01-standardize_title/README.md) and [skill extraction](Preprocessing/02_skill_extraction/README.md). To rebuild the last two steps without calling the LLM:
 
 ```bash
-streamlit run Dashboard/app.py
+python Preprocessing/02_skill_extraction/05_build_parquets.py
+python Preprocessing/03_preprocessing/pipeline.py
 ```
 
----
+The first command writes to `data/interim/02-skill_extracted/`; the second writes `data/processed/jobs_cleaned.parquet`. The skill mapping was refined slightly after `data/processed/skills.parquet` was saved, so a rebuilt skills table differs in 135 canonical names.
 
-## Công nghệ sử dụng
+## Project structure
 
-- **Crawling**: Selenium, BeautifulSoup, Requests
-- **Preprocessing**: Pandas, Regex, scikit-learn
-- **Skill Extraction**: Claude API (few-shot LLM annotation)
-- **Modeling**: scikit-learn, XGBoost, LightGBM
-- **Dashboard**: Streamlit, Plotly
-- **Versioning**: Git, DVC (data)
+```
+DS108/
+├── Crawler/               # TopCV and ITViec crawlers
+├── Preprocessing/
+│   ├── 01-standardize_title/
+│   ├── 02_skill_extraction/   # extraction, clustering, agreement study
+│   └── 03_preprocessing/      # salary, location, experience, level
+├── data/                  # raw, interim and processed data
+├── EDA/                   # exploratory notebooks
+├── Model/                 # training notebooks and saved models
+└── Dashboard_streamlit/   # Streamlit app
+```
 
----
+## Limitations
 
-## Nhóm
+- The data is a snapshot of two platforms, not the whole job market.
+- Postings without a stated salary are excluded from salary analysis, which may bias results for senior roles.
+- USD salaries are converted at a fixed rate of 25,000 VND.
+- The dashboard's salary estimator uses an earlier saved model than the one in the table above, so treat its output as indicative.
 
-**DS108** — HK2 2026–2027, TP.HCM
-23521061 - Trần Ngọc Cẩm Nguyên
-23511033 - Trần Khánh Ngọc
+## Tech stack
+
+Python · pandas · Requests · BeautifulSoup · Gemini on Vertex AI · Sentence Transformers · scikit-learn · LightGBM · Streamlit · Plotly
+
+## Team
+
+Course project for DS108, Ho Chi Minh City.
+
+- 23521061 - Trần Ngọc Cẩm Nguyên
+- 23511033 - Trần Khánh Ngọc
