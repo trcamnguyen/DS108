@@ -65,6 +65,15 @@ def _load_real_data():
     skills_long_df = raw_skills[["job_id", "final_canonical", "label", "category"]].copy()
     skills_long_df = skills_long_df.rename(columns={"final_canonical": "skill_name"})
     skills_long_df = skills_long_df[~skills_long_df["skill_name"].str.endswith(" Other")]
+    # Một JD có thể nhắc cùng kỹ năng nhiều lần dưới tên khác nhau
+    # ("phân tích vấn đề", "giải quyết vấn đề" → "problem solving").
+    # Giữ 1 dòng / (job_id, skill_name), ưu tiên required_skill nếu nhãn khác nhau.
+    skills_long_df = (
+        skills_long_df
+        .sort_values("label", key=lambda s: s != "required_skill", kind="stable")
+        .drop_duplicates(["job_id", "skill_name"])
+        .sort_index()
+    )
     skills_long_df["source"] = skills_long_df["job_id"].map(src_map)
     skills_long_df = skills_long_df.reset_index(drop=True)
 
