@@ -262,7 +262,7 @@ if st.button("Dự đoán lương", type="primary", use_container_width=True):
         source, location, industry, education,
     )
     log_pred = float(model.predict(X)[0])
-    pred = float(np.exp(log_pred))
+    pred = float(np.expm1(log_pred))
     pred = max(pred, 0.0)
 
     lo = pred * 0.80
