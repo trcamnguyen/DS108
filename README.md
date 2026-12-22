@@ -56,14 +56,23 @@ A posting can mention the same canonical skill more than once under different ra
 ## Findings
 
 - **Soft skills and English lead demand.** Communication appears in 38% of postings and English in 36%. Python is the most requested programming language at 17%, followed by Java at 14%; SQL also appears in 14%.
-- **Seniority drives pay.** Median advertised salary is 20M VND per month for mid-level roles, 27M for leads, 37.5M for managers and 50M for seniors.
-- **The platforms cover different segments.** The median is 40M VND on ITViec and 20M on TopCV, but 76% of ITViec postings hide the salary, compared with 47% on TopCV.
+- **Pay rises steadily with experience.** Median advertised salary is 15M VND per month for postings asking for up to 1 year, 21.5M for 1–2 years, 30M for 2–3 years, 40M for 3–5 years and 50M above 5 years.
+- **The platforms cover different segments.** For mid-level roles alone, the median is 35M VND on ITViec and 20M on TopCV. However, 76% of ITViec postings hide the salary, compared with 47% on TopCV.
 
-These figures describe advertised salaries only and exclude two postings with obvious currency typos. Some groups are small: the senior median is based on 62 postings.
+These figures describe advertised salaries only and exclude two postings with obvious currency typos. Job levels should be compared within one platform: every Senior posting with a salary comes from ITViec, while most Lead and Manager postings come from TopCV.
 
 ## Dashboard
 
-The Streamlit app has four pages: market overview, skill demand, skills and salary, and a salary estimator. Its interface is in Vietnamese.
+The Streamlit app is built for employers who hire IT staff in Vietnam. Each chart title states its conclusion and updates with the platform, role and level filters.
+
+| Page | Question it answers |
+|---|---|
+| Market overview | What does the market pay, by experience and by role? |
+| Skill demand | Which skills are required, which are optional, and how do roles differ? |
+| Skills and pay | Which skills come with higher pay, and how much of the gap is really experience? |
+| Salary estimator | What is an indicative salary for a specific position? |
+
+Groups with too few postings are left out of the salary charts. The dashboard also merges remaining synonyms, such as `node js` and `nodejs`, and shows skill names in English where a translation is available.
 
 ```bash
 git clone https://github.com/trcamnguyen/DS108.git
